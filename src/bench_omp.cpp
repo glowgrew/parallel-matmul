@@ -1,47 +1,41 @@
-#include <functional>
-#include <string>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 
 #include "strassen.hpp"
 
-using namespace mm;
-
-struct Algorithm {
-    std::string name;
-    bool parallel;
-    std::function<void(const Matrix&, const Matrix&, Matrix&, size_t, int)> run;
-};
-
 int main(int argc, char** argv) {
-    std::vector<size_t> sizes;
-    std::vector<int> thread_counts = {1, 2, 4, 6, 8};
-    for (int i = 1; i < argc; i++) sizes.push_back(std::strtoull(argv[i], nullptr, 10));
+    int leaf = 128;
+    int threads[] = {1, 2, 4, 6, 8};
+    printf("algo,p,n,ms\n");
+    for (int arg = 1; arg < argc; arg++) {
+        int n = atoi(argv[arg]);
+        vector<double> a = rand_matrix(n, 1), b = rand_matrix(n, 2);
+        vector<double> right(n * n), c(n * n);
+        classic(a, b, right, n);
+        int reps = n <= 500 ? 20 : 5;
 
-    const std::vector<Algorithm> algorithms = {
-        {"classic", false, [](auto& a, auto& b, auto& c, size_t n, int) { classic(a.data(), b.data(), c.data(), n); }},
-        {"strassen", false, [](auto& a, auto& b, auto& c, size_t n, int) { strassen(a.data(), b.data(), c.data(), n); }},
-        {"classic_omp", true, [](auto& a, auto& b, auto& c, size_t n, int t) { classic_omp(a.data(), b.data(), c.data(), n, t); }},
-        {"strassen_omp", true, [](auto& a, auto& b, auto& c, size_t n, int t) { strassen_omp(a.data(), b.data(), c.data(), n, t); }},
-    };
-
-    std::printf("algo,n,p,time_s,comm_s,abs_diff,rel_diff,oversubscribed\n");
-    for (size_t n : sizes) {
-        const Matrix a = random_matrix(n, 1), b = random_matrix(n, 2);
-        Matrix reference(n * n), c(n * n);
-        classic(a.data(), b.data(), reference.data(), n);
-        for (const auto& algorithm : algorithms) {
-            for (int threads : algorithm.parallel ? thread_counts : std::vector<int>{1}) {
-                algorithm.run(a, b, c, n, threads);
-                const Difference d = compare(c.data(), reference.data(), n * n);
-                require_correct(algorithm.name.c_str(), n, d);
-                std::vector<double> times;
-                for (int r = 0; r < repetitions_for(n); r++) {
-                    const double start = now_seconds();
-                    algorithm.run(a, b, c, n, threads);
-                    times.push_back(now_seconds() - start);
-                }
-                std::printf("%s,%zu,%d,%.6f,0,%.3e,%.3e,0\n", algorithm.name.c_str(), n, threads, median(times), d.absolute, d.relative);
-                std::fflush(stdout);
+        auto run = [&](const char* name, int p, auto multiply) {
+            double best = 1e18;
+            for (int r = 0; r < reps; r++) {
+                auto start = chrono::steady_clock::now();
+                multiply();
+                double ms = chrono::duration<double, milli>(chrono::steady_clock::now() - start).count();
+                best = min(best, ms);
             }
+            if (max_diff(c, right) > 1e-9 * n) {
+                fprintf(stderr, "wrong result: %s p=%d n=%d\n", name, p, n);
+                exit(1);
+            }
+            printf("%s,%d,%d,%.3f\n", name, p, n, best);
+        };
+
+        run("classic", 1, [&] { classic(a, b, c, n); });
+        run("strassen", 1, [&] { c = strassen(a, b, n, leaf); });
+        for (int t : threads) {
+            run("classic_omp", t, [&] { classic_omp(a, b, c, n, t); });
+            run("strassen_omp", t, [&] { strassen_omp(a, b, c, n, leaf, t); });
         }
+        fprintf(stderr, "n = %d done\n", n);
     }
 }
