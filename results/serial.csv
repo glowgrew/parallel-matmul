@@ -1,0 +1,13 @@
+algo,p,n,ms
+classic,1,256,2.703
+strassen,1,256,2.131
+classic,1,512,20.718
+strassen,1,512,16.275
+classic,1,768,72.650
+strassen,1,768,47.183
+classic,1,1024,171.992
+strassen,1,1024,114.531
+classic,1,1536,581.083
+strassen,1,1536,330.578
+classic,1,2048,1378.560
+strassen,1,2048,810.840
